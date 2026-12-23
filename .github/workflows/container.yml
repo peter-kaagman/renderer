@@ -1,0 +1,66 @@
+name: Renderer container
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker build --pull -t renderer:ci .
+      - run: bash ci/test-image.sh renderer:ci
+      - name: Scan image with Trivy
+        run: |
+          docker save renderer:ci -o "$RUNNER_TEMP/renderer.tar"
+          docker run --rm -v "$RUNNER_TEMP/renderer.tar:/image.tar:ro" \
+            aquasec/trivy:0.69.3 image --input /image.tar --scanners vuln \
+            --timeout 10m --format json > trivy.json
+          jq -r '.Results[] | .Target as $target | .Vulnerabilities[]? |
+            select(.Severity == "HIGH" or .Severity == "CRITICAL") |
+            [$target, .Severity, .VulnerabilityID, .PkgName, .FixedVersion] | @tsv' trivy.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trivy-report
+          path: trivy.json
+          if-no-files-found: error
+      - name: Block fixable critical vulnerabilities
+        run: |
+          jq -e '[.Results[].Vulnerabilities[]? |
+            select(.Severity == "CRITICAL" and (.FixedVersion // "") != "")] | length == 0' trivy.json
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: tested-image
+          path: ${{ runner.temp }}/renderer.tar
+          retention-days: 1
+
+  publish:
+    needs: validate
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-image
+      - name: Publish tested image to GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_REF_NAME#v}"
+          docker load -i renderer.tar
+          docker tag renderer:ci "$image"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$image"
