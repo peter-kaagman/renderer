@@ -21,7 +21,7 @@ cleanup() {
 }
 trap cleanup EXIT
 url="http://$(docker port "$cid" 5000/tcp)/render/mermaid"
-curl --retry 8 --retry-connrefused --retry-delay 1 -sS --max-time 5 -o /dev/null "$url"
+curl --retry 8 --retry-all-errors --retry-delay 1 -sS --max-time 5 -o /dev/null "$url"
 
 post() {
     curl -sS --max-time 40 -H 'Content-Type: text/plain' --data-binary "$1" \
