@@ -1,0 +1,10 @@
+flowchart TD
+    A[HTTP Request] --> B{HTML available?}
+    B -->|Yes| C[Return HTML]
+    B -->|No| D[Render Markdown]
+    D --> E[Store HTML]
+    E --> C
+    C --> F[Browser]
+    style C fill:#398457,color:#fff
+    style D fill:#bf821f,color:#fff
+    style E fill:#4472c4,color:#fff

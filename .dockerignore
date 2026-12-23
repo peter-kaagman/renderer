@@ -1,0 +1,6 @@
+.git
+.github
+node_modules/
+local/
+test.svg
+dev.sh
